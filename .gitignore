@@ -52,3 +52,7 @@ vendor/
 
 # ModelScope 下载缓存
 checkpoints/.ms_cache/
+
+# 运行时下载的 YOLO 权重
+yolov8*.pt
+*.pt
