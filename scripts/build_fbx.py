@@ -207,17 +207,21 @@ def main():
 
     # UE5 推荐 FBX 导出参数:
     #   - axis_forward=-Y, axis_up=Z (UE 是 Z-up Y-forward)
-    #   - apply_unit_scale=True (Blender 米 → FBX cm 自动换算)
+    #   - apply_unit_scale=True (Blender 米 → FBX 自动换算, 不要再设 global_scale!)
     #   - add_leaf_bones=False (避免 UE 看到无用的叶骨)
     #   - bake_anim=False (P0 只要静态 rest pose, 不要动画)
-    # Blender 5.x 移除了 unit_scale 参数, 改用 global_scale=100 直接做 m→cm 换算
+    #
+    # 单位换算的坑 (踩过一次):
+    #   顶点本身就是按米存 (数值范围 0~1.63m);
+    #   apply_unit_scale=True 会自动按场景单位换算;
+    #   如果再设 global_scale=100 会双重放大 → Blender 里显示 163m
     bpy.ops.export_scene.fbx(
         filepath=str(out_path),
         use_selection=True,
         axis_forward="-Y",
         axis_up="Z",
         apply_unit_scale=True,
-        global_scale=100.0,        # m → cm (UE 单位)
+        global_scale=1.0,          # 保持 1.0, 千万别加 m→cm 的 100
         object_types={"ARMATURE", "MESH"},
         add_leaf_bones=False,
         bake_anim=False,
