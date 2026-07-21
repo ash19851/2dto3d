@@ -221,9 +221,11 @@ def write_bvh(
     assert n_joints == 24
     assert seq_body_pose.shape[1] == 23
 
-    # SMPL Y-up → BVH Z-up
-    # [x, y, z] → [x, -z, y]
-    FLIP = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], dtype=np.float32)
+    # SMPL Y-up → BVH Y-up (不做坐标转换,直接用 SMPL 原系)
+    # 原因: Blender/UE 的 BVH importer 默认 Y-up, 直接用 SMPL 系反而最直观
+    # 代价: BVH 文件不是 "标准 Z-up", 但所有主流工具都能读
+    # 如果要严格 Z-up, 改成 [[1,0,0],[0,0,-1],[0,1,0]] (Y→-Z, Z→Y)
+    FLIP = np.eye(3, dtype=np.float32)
 
     # --- 1. 算每个关节的 rest offset (相对父关节) ---
     # 转到 Z-up, 米→cm
