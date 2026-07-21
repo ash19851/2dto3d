@@ -47,3 +47,48 @@
 ## 待记录
 
 发现新瑕疵直接在下面追加，标 `B-006`/`B-007`...
+
+## P1 待打磨（BVH 精度相关）
+
+### 🔧 B-006: smplx rest pose 路径 bug
+- **现状**：`smpl_to_bvh.py::compute_rest_pose` 调用 `smplx.create(smpl_path.parent, ...)`
+  时，parent 拼接出 `smpl/smpl` 双目录
+- **问题**：当前 fallback 到预设 T-pose，精度 ~1cm
+- **修法**：直接传 smpl pkl 文件路径而不是父目录，或者用 `smplx.SMPLLayer(model_path=...)`
+- **难度**：低（一行改动 + 测试）
+- **验证**：BVH 导入 Blender 后 T-pose 是否是精确 SMPL 标准
+
+### 🔧 B-007: 视频人物 ID 追踪
+- **现状**：`p1_hmr2_video.py` 每帧独立检测，多人时取面积最大的 box
+- **问题**：人物在画面里忽大忽小时会切人；前后切换不稳定
+- **正确做法**：用 YOLOv8 内置 `model.track(persistent=True)` 或上 PHALP
+- **难度**：中（YOLOv8 track 是简单方案，PHALP 是麻烦方案）
+- **验证**：双人视频中 ID 不切换
+
+### 🔧 B-008: gimbal lock 检查
+- **现状**：`smpl_to_bvh.py::rotmat_to_euler_zyx` 有 gimbal lock 退化路径
+- **问题**：极端旋转角度下 BVH 动画会跳变
+- **正确做法**：监测每帧每关节的 euler 是否突变；或用 6D 表示存中间格式
+- **难度**：中
+- **验证**：检查整个序列里有没有非连续的 euler 跳
+
+### 🔧 B-009: 根位移用 cam_t 不准
+- **现状**：BVH 根位移直接用 SMPL 的 `pred_cam_t`
+- **问题**：`pred_cam_t` 是相机系平移，不等于地面位移——人物在画面里平移 ≠ 真实走动
+- **正确做法**：用 2D 关键点反投影 + 假设脚贴地 → 算真实根轨迹；或加 foot IK
+- **难度**：高（需要时序 + 物理约束）
+- **验证**：原地把脚移动 → BVH 里根不移动；走动 → 根位移合理
+
+### 🔧 B-010: 时序抖动平滑
+- **现状**：HMR2 是单帧模型，逐帧推理有 jitter
+- **问题**：手部、头部小幅抖动
+- **正确做法**：OneEuro filter 或滑动窗口平滑（按关节分别）
+- **难度**：低（OneEuro filter 是个 ~50 行的小算法）
+- **验证**：平滑前后对比，jitter 减少明显
+
+### 🔧 B-011: BVH 中 Blender 5.x fcurves API 验证
+- **现状**：BVH 验证脚本里 `'Action' object has no attribute 'fcurves'` 报错
+- **原因**：Blender 5.x 改了 API，要从 `action.layers[0].slots[0].fcurves` 取
+- **影响**：不影响 BVH 本身，只是验证脚本要更新
+- **难度**：极低
+
