@@ -132,13 +132,16 @@ def compute_rest_pose(betas: np.ndarray) -> np.ndarray:
         # 用 smplx 算精确 J_regressor
         import torch
         import smplx
-        # 用 cached SMPL model
+        # SMPL 模型路径: 注意 smplx.create 要求 model_path 是个文件夹,
+        # 它会在里面找 basicmodel_neutral_lbs_10_207_0_v1.0.0.pkl
+        # 但 HMR2 cache 里的命名是 SMPL_NEUTRAL.pkl, 所以要先软链或重命名
+        # 这里改成直接用 SMPLLayer (model_path 是文件本身)
         smpl_model_path = Path.home() / ".cache" / "4DHumans" / "data" / "smpl" / "SMPL_NEUTRAL.pkl"
         if not smpl_model_path.exists():
             raise FileNotFoundError(smpl_model_path)
-        m = smplx.create(
-            str(smpl_model_path.parent),
-            model_type="smpl",
+        # 用 SMPLLayer (比 create 更直接)
+        m = smplx.SMPLLayer(
+            model_path=str(smpl_model_path),
             gender="neutral",
             use_face_contour=False,
             ext="pkl",
@@ -202,6 +205,7 @@ def write_bvh(
     seq_cam_t: np.ndarray,          # (T, 3) 相机平移
     fps: float,
     root_translation: np.ndarray | None = None,  # (T, 3) 可选, 显式根位移
+    lock_root: bool = True,         # True: 根锁在原点; False: 用 cam_t (会飞)
 ):
     """
     写 BVH 文件。
@@ -232,15 +236,19 @@ def write_bvh(
             offsets[i] = rest_zup[i] - rest_zup[parent]
 
     # --- 2. 算根位移序列 ---
-    # 简化: 用第一帧的 cam_t 减去后续, 让根在世界原点附近移动
-    # SMPL cam_t 是 (x, y, z) 相机系, y 是上 (人面对相机)
-    # 转到 BVH Z-up: 同样 [x, -z, y]
-    cam_zup = seq_cam_t @ FLIP.T * 100.0  # (T, 3) cm
+    # ⚠️ 重要: pred_cam_t 是 SMPL 弱透视相机的 (x, y, z) 平移, z 是深度 (人物离相机多远),
+    # 不是地面位移。直接用作 BVH 根位移会让人物"往深处飞走"。
+    # 解决方案:
+    #   - lock_root=True (默认): 根位移锁在 (0, 0, 0), 人物原地震撼抽搐, 但不飞
+    #   - lock_root=False: 保留 cam_t 作位移 (有 bug, 留作 debug)
     if root_translation is None:
-        # 把首帧归零, 后续是相对位移
-        root_translation = cam_zup - cam_zup[0:1]
-        # 重要: SMPL cam_t 的 y 轴是身体高度方向 → BVH Z, 反映的是人物在相机视野中的高度
-        # 不一定 = 真实地面位移, 但作为 P1b 第一版够用
+        if lock_root:
+            print(f"  [INFO] lock_root=True: 根位移归零 (人物原地动作)")
+            root_translation = np.zeros((T, 3), dtype=np.float32)
+        else:
+            print(f"  [WARN] lock_root=False: 用 cam_t 作根位移 (会有飞走现象)")
+            cam_zup = seq_cam_t @ FLIP.T * 100.0  # (T, 3) cm
+            root_translation = cam_zup - cam_zup[0:1]
 
     # --- 3. 算每个关节每帧的 euler 角 ---
     # 根关节: global_orient (T, 3, 3) → ZYX euler (度)
@@ -337,6 +345,10 @@ def main():
         "--use-betas", action="store_true",
         help="用序列首帧的 betas 算 rest pose (更准但慢)",
     )
+    ap.add_argument(
+        "--no-lock-root", action="store_true",
+        help="不锁根, 用 cam_t 作位移 (有飞走 bug, 仅供 debug)",
+    )
     args = ap.parse_args()
 
     npz_path = Path(args.npz).resolve()
@@ -378,6 +390,7 @@ def main():
         seq_body_pose=body_pose,
         seq_cam_t=cam_t,
         fps=fps,
+        lock_root=not args.no_lock_root,
     )
     size_kb = out_path.stat().st_size / 1024
     print(f"  [OK] → {out_path}  ({size_kb:.1f} KB)")
