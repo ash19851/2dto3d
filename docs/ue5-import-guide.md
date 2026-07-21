@@ -24,7 +24,8 @@
 | Animation Length | - | |
 | **Convert Scene** | ✓ | 把 FBX 的米/cm 统一到 UE 的 cm |
 | **Force Front XAxis** | ✗ | MHR 默认面朝 +Y，UE Manny 也朝 +Y，别强制 +X |
-| **Import Transforms** | ✗ | 用网格自带坐标 |
+| **Import Transforms** | ✓ | build_fbx.py 已规范化坐标（根→原点、脚→Z=0），开启这个保险 |
+| **Transform Vertex to Import** | ✗ | |
 | Normal Import Method | Compute Normals | |
 
 3. 导入后**第一件事：双击打开 Skeletal Mesh**，看是否是人形 A-pose

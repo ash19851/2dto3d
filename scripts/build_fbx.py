@@ -104,7 +104,8 @@ def main():
     faces = data["faces"]                    # (F, 3)
     joint_coords_mhr = data["joint_coords"]  # (J, 3) MHR 相机系
     global_rots = data["global_rots"]        # (J, 3, 3)
-    cam_t_mhr = data["cam_t"]                # (3,)
+    # cam_t 不用 —— 那是相机平移,让人物飘到 (0.8, 2.4) 等远离原点的位置
+    # 我们要让人物以"根关节"为原点,而不是以相机为原点
 
     n_verts = verts_mhr.shape[0]
     n_joints = joint_coords_mhr.shape[0]
@@ -116,10 +117,24 @@ def main():
     bpy.context.scene.unit_settings.system = "METRIC"
     bpy.context.scene.unit_settings.length_unit = "METERS"
 
-    # --- 3. 建网格 (用 Blender 坐标系) ---
-    verts_blender = to_blender_coords(verts_mhr + cam_t_mhr)  # (V,3)
+    # --- 2.5 规范化坐标: 根关节居原点 + 脚贴地 ---
+    # 根关节 = 所有关节的质心 (近似髋部中心, MHR 没显式返回 root index)
+    root_pos_mhr = joint_coords_mhr.mean(axis=0)
+    # 平移: 让根关节到 (0,0,0)
+    verts_mhr = verts_mhr - root_pos_mhr
+    joints_mhr = joint_coords_mhr - root_pos_mhr
+    # 旋转 MHR 系 (Y-up) → Blender/UE 系 (Z-up)
+    verts_blender = to_blender_coords(verts_mhr)            # (V, 3)
+    joints_blender = to_blender_coords(joints_mhr)          # (J, 3)
+    # 再平移: 让脚的最低点 (Blender 里 Z 最小) 落到 Z=0
+    foot_z_min = min(verts_blender[:, 2].min(), joints_blender[:, 2].min())
+    verts_blender[:, 2] -= foot_z_min
+    joints_blender[:, 2] -= foot_z_min
+    print(f"  规范化: 根关节→原点, 脚→Z=0 "
+          f"(原 foot_z_min={foot_z_min:.3f} m)")
+
+    # --- 3. 建网格 ---
     mesh = bpy.data.meshes.new("SAM3DBodyMesh")
-    # 注意 Blender 的 mesh 顶点是 (x,y,z) 平坦 list
     mesh.from_pydata(
         verts_blender.tolist(),
         [],  # 无 edges
@@ -138,10 +153,9 @@ def main():
     #   - 每个关节找最近的另一个关节当 parent (排除明显跨链的,如头-手)
     # 这是 P0 的近似,精确 parent 关系 P2 从 mhr_model.pt 读
 
-    joints_blender = to_blender_coords(joint_coords_mhr + cam_t_mhr)  # (J, 3)
-
     # 用距离启发式建 parent: 每关节的 parent = 离它最近、且 hip 高度合理的关节
     # (P0 简化版,够验证 rest pose 是否人形;P2 换成精确 joint_parents)
+    # joints_blender 已在步骤 2.5 算好 (规范化的 Blender 坐标)
     parents = _guess_parents_nearest(joints_blender)
 
     arm_data = bpy.data.armatures.new("SAM3DBodyArmature")
