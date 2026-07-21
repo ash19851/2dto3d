@@ -47,5 +47,8 @@ ComfyUI-windows/
 # 第三方源码 (vendored)
 vendor/
 
+# 调研留档 (临时)
+.em_research/
+
 # ModelScope 下载缓存
 checkpoints/.ms_cache/
