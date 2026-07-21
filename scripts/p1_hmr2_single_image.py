@@ -44,6 +44,21 @@ import cv2
 import numpy as np
 import torch
 
+# --- 兼容补丁: PyTorch 2.6+ 把 torch.load 的 weights_only 默认值改成 True,
+# 导致加载含 omegaconfig/numpy 等非纯 tensor 的 checkpoint (如 HMR2 ckpt) 时失败.
+# 我们信任本地权重文件 (从官方源 cs.utexas.edu 下的),强制 weights_only=False.
+# 必须在 import HMR2 之前做,否则 PL 已经把 pl_load 绑死了.
+_orig_torch_load = torch.load
+
+
+def _patched_torch_load(*args, **kwargs):
+    if "weights_only" not in kwargs:
+        kwargs["weights_only"] = False
+    return _orig_torch_load(*args, **kwargs)
+
+
+torch.load = _patched_torch_load
+
 
 def parse_args():
     ap = argparse.ArgumentParser(description="P1a: HMR2.0 单图 → SMPL npz")

@@ -93,6 +93,93 @@ def revert_renderer(text: str) -> str:
     return text2
 
 
+def patch_mesh_renderer(text: str) -> str:
+    """关键 patch: MeshRenderer 延迟初始化 OffscreenRenderer。
+
+    原版在 __init__ 里立刻建 OffscreenRenderer,但这个需要 EGL (Windows 没有),
+    导致 HMR2 模型加载就崩。改成: __init__ 不建,visualize() 首次调用时才建。
+    推理流程 (model.forward) 根本不调 visualize,所以完全不会触碰 EGL。
+    """
+    # patch __init__: 不立刻建 renderer
+    old_init = (
+        "    def __init__(self, cfg, faces=None):\n"
+        "        self.cfg = cfg\n"
+        "        self.focal_length = cfg.EXTRA.FOCAL_LENGTH\n"
+        "        self.img_res = cfg.MODEL.IMAGE_SIZE\n"
+        "        self.renderer = pyrender.OffscreenRenderer(viewport_width=self.img_res,\n"
+        "                                       viewport_height=self.img_res,\n"
+        "                                       point_size=1.0)\n"
+        "        \n"
+        "        self.camera_center = [self.img_res // 2, self.img_res // 2]\n"
+        "        self.faces = faces"
+    )
+    new_init = (
+        f"# {MARKER}\n"
+        "    def __init__(self, cfg, faces=None):\n"
+        "        self.cfg = cfg\n"
+        "        self.focal_length = cfg.EXTRA.FOCAL_LENGTH\n"
+        "        self.img_res = cfg.MODEL.IMAGE_SIZE\n"
+        "        # 延迟初始化: Windows 没 EGL, 推理流程根本不渲染\n"
+        "        self.renderer = None\n"
+        "        \n"
+        "        self.camera_center = [self.img_res // 2, self.img_res // 2]\n"
+        "        self.faces = faces\n"
+        "        self._ensure_renderer = lambda: pyrender.OffscreenRenderer(\n"
+        "            viewport_width=self.img_res,\n"
+        "            viewport_height=self.img_res,\n"
+        "            point_size=1.0,\n"
+        "        )"
+    )
+    if old_init not in text:
+        print("  [WARN] mesh_renderer.py __init__ 未匹配, 可能版本变了")
+        return text
+    text = text.replace(old_init, new_init)
+
+    # patch visualize(): 首次调用时建 renderer
+    # 找 visualize 方法体里第一个用到 self.renderer 的地方
+    # 简化做法: 在 visualize 开头插入一段
+    old_vis = (
+        "    def visualize(self, vertices, camera_translation, images, focal_length=None, nrow=3, padding=2):"
+    )
+    new_vis = old_vis + (
+        f"\n        # {MARKER}\n"
+        "        if self.renderer is None:\n"
+        "            self.renderer = self._ensure_renderer()"
+    )
+    if old_vis in text:
+        text = text.replace(old_vis, new_vis, 1)
+    return text
+
+
+def revert_mesh_renderer(text: str) -> str:
+    """还原 mesh_renderer.py。简单做法: 把 lazy 相关代码块整段去掉。"""
+    # 去 __init__ 里的 patch
+    pattern_init = re.compile(
+        r"# \[PATCHED[^\n]*\n"
+        r"    def __init__\(self, cfg, faces=None\):.*?"
+        r"point_size=1\.0,\s*\n\s*\)\s*\n",
+        re.DOTALL,
+    )
+    restored_init = (
+        "    def __init__(self, cfg, faces=None):\n"
+        "        self.cfg = cfg\n"
+        "        self.focal_length = cfg.EXTRA.FOCAL_LENGTH\n"
+        "        self.img_res = cfg.MODEL.IMAGE_SIZE\n"
+        "        self.renderer = pyrender.OffscreenRenderer(viewport_width=self.img_res,\n"
+        "                                       viewport_height=self.img_res,\n"
+        "                                       point_size=1.0)\n"
+    )
+    text = pattern_init.sub(restored_init, text)
+    # 去 visualize 里的 lazy 钩子
+    text = text.replace(
+        "\n        # " + MARKER + "\n"
+        "        if self.renderer is None:\n"
+        "            self.renderer = self._ensure_renderer()",
+        "",
+    )
+    return text
+
+
 def patch_hmr2_load(text: str) -> str:
     """torch.load 加 weights_only=False (PT 2.6+ 默认 True 会拒绝非 tensor)。
 
@@ -165,6 +252,7 @@ def main():
 
     targets = [
         ("hmr2/utils/renderer.py", patch_renderer, revert_renderer),
+        ("hmr2/utils/mesh_renderer.py", patch_mesh_renderer, revert_mesh_renderer),
         ("hmr2/models/hmr2.py", patch_hmr2_load, revert_hmr2_load),
         ("hmr2/models/backbones/vit.py", patch_timm_import, revert_timm_import),
     ]
