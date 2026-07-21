@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# 输出与缓存
+out/
+output/
+cache/
+*.fbx
+*.bvh
+*.glb
+*.gltf
+*.npy
+*.npz
+*.pth
+*.ckpt
+*.safetensors
+
+# 测试素材（大文件不入库）
+test-data/*.mp4
+test-data/*.mov
+test-data/*.avi
+test-data/*.jpg
+test-data/*.png
+!test-data/.gitkeep
+
+# 模型权重
+models/
+checkpoints/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ComfyUI 本地实例
+ComfyUI/
+ComfyUI-windows/
+
+# 第三方源码 (vendored)
+vendor/
+
+# ModelScope 下载缓存
+checkpoints/.ms_cache/
